@@ -2,56 +2,42 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  --color-burgundy: #48152F;
-  --color-wine: #641B45;
-  --color-dark-plum: #32152D;
-  --color-mustard: #D2A62E;
-  --color-gold: #E6BD48;
-  --color-orange: #C96735;
-  --color-olive: #454516;
-  --color-muted-olive: #68612B;
-  --color-dark-brown: #38241F;
-  --color-cream: #F5E8CF;
-  --color-near-black: #171316;
+@layer base {
+  body {
+    font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+    color: #171717;
+    background-color: #E8F3FC;
+    min-height: 100vh;
+    margin: 0;
+    padding: 0;
+  }
 }
 
-body {
-  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-  background-color: #FAF5EC;
-  color: #171316;
+/* Subtle elegant backdrop mesh inspired by reference */
+.crypto-dashboard-bg {
+  background-color: #E8F3FC;
+  background-image: 
+    radial-gradient(at 0% 0%, rgba(220, 235, 250, 0.8) 0px, transparent 50%),
+    radial-gradient(at 100% 100%, rgba(233, 225, 244, 0.6) 0px, transparent 50%),
+    linear-gradient(135deg, rgba(232, 243, 252, 1) 0%, rgba(220, 235, 250, 0.5) 100%);
+  min-height: 100vh;
 }
 
-/* Custom Glassmorphism */
-.glass-panel {
-  background: rgba(255, 255, 255, 0.85);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(230, 189, 72, 0.25);
-}
-
-.glass-panel-dark {
-  background: rgba(50, 21, 45, 0.92);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(230, 189, 72, 0.2);
-}
-
-/* Custom Scrollbar */
+/* Custom sleek scrollbars */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #F5E8CF;
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #C96735;
-  border-radius: 4px;
+  background: #DCEBFA;
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #641B45;
+  background: #8CB8E8;
 }

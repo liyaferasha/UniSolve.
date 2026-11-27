@@ -1,17 +1,19 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { supabase } from '../lib/supabase';
+import { authService } from '../services/authService';
 
 const AuthContext = createContext({
   user: null,
   profile: null,
   session: null,
   loading: true,
-  isConfigured: false,
+  role: 'student',
   isAdmin: false,
-  isStudent: false,
-  login: async () => {},
+  isStaff: false,
+  isStudent: true,
+  signIn: async () => {},
   signUp: async () => {},
-  logout: async () => {},
+  signOut: async () => {},
   refreshProfile: async () => {},
 });
 
@@ -20,56 +22,50 @@ export const AuthProvider = ({ children }) => {
   const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
-  const isConfigured = isSupabaseConfigured();
 
-  const fetchProfile = async (userId) => {
-    if (!userId || !isConfigured) return null;
+  const fetchProfile = async (userId, userMetadata = null) => {
+    if (!userId) return null;
     try {
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', userId)
-        .single();
+      const dbProfile = await authService.getProfile(userId);
+      if (dbProfile) return dbProfile;
 
-      if (error) {
-        console.warn('Profile fetch note:', error.message);
-        return null;
-      }
-      return data;
+      // Fallback if table not queried or newly signed up: construct from auth user metadata
+      return {
+        id: userId,
+        full_name: userMetadata?.full_name || 'Campus Member',
+        email: userMetadata?.email || '',
+        role: userMetadata?.role || 'student',
+        department_id: userMetadata?.department_id || null,
+      };
     } catch (err) {
-      console.error('Error fetching profile:', err);
+      console.warn('Profile fetch note:', err);
       return null;
     }
   };
 
   useEffect(() => {
-    if (!isConfigured) {
-      setLoading(false);
-      return;
-    }
-
     let isMounted = true;
 
-    // Check active session
+    // 1. Initial session load
     supabase.auth.getSession().then(async ({ data: { session } }) => {
       if (!isMounted) return;
       setSession(session);
       setUser(session?.user ?? null);
       if (session?.user) {
-        const prof = await fetchProfile(session.user.id);
+        const prof = await fetchProfile(session.user.id, session.user.user_metadata);
         if (isMounted) setProfile(prof);
       }
       setLoading(false);
     });
 
-    // Listen for auth state changes
+    // 2. Auth state subscription
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      async (_event, session) => {
+      async (event, currentSession) => {
         if (!isMounted) return;
-        setSession(session);
-        setUser(session?.user ?? null);
-        if (session?.user) {
-          const prof = await fetchProfile(session.user.id);
+        setSession(currentSession);
+        setUser(currentSession?.user ?? null);
+        if (currentSession?.user) {
+          const prof = await fetchProfile(currentSession.user.id, currentSession.user.user_metadata);
           if (isMounted) setProfile(prof);
         } else {
           setProfile(null);
@@ -82,62 +78,46 @@ export const AuthProvider = ({ children }) => {
       isMounted = false;
       subscription?.unsubscribe();
     };
-  }, [isConfigured]);
+  }, []);
 
-  const login = async (email, password) => {
-    if (!isConfigured) {
-      throw new Error('Supabase is not configured yet. Please provide VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in your .env file.');
-    }
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
-      password,
-    });
-    if (error) throw error;
-    if (data?.user) {
-      const prof = await fetchProfile(data.user.id);
+  const signIn = async (email, password) => {
+    const res = await authService.signIn(email, password);
+    if (res?.user) {
+      const prof = await fetchProfile(res.user.id, res.user.user_metadata);
       setProfile(prof);
     }
-    return data;
+    return res;
   };
 
-  const signUp = async (email, password, fullName) => {
-    if (!isConfigured) {
-      throw new Error('Supabase is not configured yet. Please configure your .env file first.');
+  const signUp = async (signupData) => {
+    const res = await authService.signUp(signupData);
+    if (res?.user) {
+      setUser(res.user);
+      if (res.session) setSession(res.session);
+      const prof = await fetchProfile(res.user.id, res.user.user_metadata);
+      setProfile(prof);
     }
-    // Enforce student role by default via handle_new_user trigger in Postgres
-    const { data, error } = await supabase.auth.signUp({
-      email: email.trim(),
-      password,
-      options: {
-        data: {
-          full_name: fullName.trim(),
-        },
-      },
-    });
-    if (error) throw error;
-    return data;
+    return res;
   };
 
-  const logout = async () => {
-    if (!isConfigured) return;
-    const { error } = await supabase.auth.signOut();
-    if (error) throw error;
+  const signOut = async () => {
+    await authService.signOut();
     setUser(null);
-    setProfile(null);
     setSession(null);
+    setProfile(null);
   };
 
   const refreshProfile = async () => {
-    if (user) {
-      const prof = await fetchProfile(user.id);
+    if (user?.id) {
+      const prof = await fetchProfile(user.id, user.user_metadata);
       setProfile(prof);
-      return prof;
     }
-    return null;
   };
 
-  const isAdmin = profile?.role === 'admin';
-  const isStudent = profile?.role === 'student' || (!profile && Boolean(user));
+  const role = profile?.role || user?.user_metadata?.role || 'student';
+  const isAdmin = role === 'admin';
+  const isStaff = role === 'staff';
+  const isStudent = role === 'student';
 
   return (
     <AuthContext.Provider
@@ -146,12 +126,13 @@ export const AuthProvider = ({ children }) => {
         profile,
         session,
         loading,
-        isConfigured,
+        role,
         isAdmin,
+        isStaff,
         isStudent,
-        login,
+        signIn,
         signUp,
-        logout,
+        signOut,
         refreshProfile,
       }}
     >

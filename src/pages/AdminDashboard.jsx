@@ -1,579 +1,435 @@
-import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import StatusBadge from '../components/StatusBadge';
-import {
-  SlidersHorizontal,
-  Search,
-  Filter,
-  CheckCircle2,
-  Clock,
-  AlertTriangle,
-  Building,
-  User,
-  MapPin,
-  Tag,
+import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { 
+  ShieldAlert, 
+  Search, 
+  Filter, 
+  CheckCircle2, 
+  Clock, 
+  AlertCircle, 
+  Eye, 
+  Plus, 
+  Building2, 
+  FolderOpen,
   Calendar,
-  ExternalLink,
-  ChevronRight,
-  Download,
-  Send,
-  Loader2,
-  Layers,
-  X,
-  MessageSquare,
+  Megaphone,
+  User,
+  ArrowRight
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { issueService } from '../services/issueService';
+import { departmentService } from '../services/departmentService';
+import { announcementService } from '../services/announcementService';
+import StatCard from '../components/StatCard';
+import ReportDetailModal from '../components/ReportDetailModal';
+
+const STATUS_BADGES = {
+  pending: { label: 'Pending', bg: 'bg-[#FEECEC] text-[#D9828B]' },
+  in_progress: { label: 'In Progress', bg: 'bg-[#FEF7EC] text-[#D8AE68]' },
+  resolved: { label: 'Resolved', bg: 'bg-[#ECFDF3] text-[#78B99B]' },
+};
 
 export default function AdminDashboard() {
-  const { user, profile, isConfigured } = useAuth();
+  const navigate = useNavigate();
+  const { user } = useAuth();
+
   const [issues, setIssues] = useState([]);
   const [departments, setDepartments] = useState([]);
+  const [stats, setStats] = useState({
+    total: 0,
+    pending: 0,
+    inProgress: 0,
+    resolved: 0,
+    resolutionRate: 0,
+    byCategory: {}
+  });
   const [loading, setLoading] = useState(true);
+  const [selectedIssue, setSelectedIssue] = useState(null);
 
   // Filters
-  const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [deptFilter, setDeptFilter] = useState('all');
-  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState('All');
+  const [deptFilter, setDeptFilter] = useState('All');
 
-  // Quick action modal
-  const [selectedIssue, setSelectedIssue] = useState(null);
-  const [modalStatus, setModalStatus] = useState('');
-  const [modalDeptId, setModalDeptId] = useState('');
-  const [modalRemarks, setModalRemarks] = useState('');
-  const [modalSubmitting, setModalSubmitting] = useState(false);
+  // Announcement modal
+  const [showAnnounceModal, setShowAnnounceModal] = useState(false);
+  const [annTitle, setAnnTitle] = useState('');
+  const [annContent, setAnnContent] = useState('');
+  const [annCategory, setAnnCategory] = useState('General');
+  const [annUrgent, setAnnUrgent] = useState(false);
+  const [postingAnn, setPostingAnn] = useState(false);
 
-  const fetchData = async () => {
-    if (!isConfigured) {
-      setLoading(false);
-      return;
-    }
-
+  const loadAdminData = async () => {
     try {
       setLoading(true);
+      const [allIssues, allDepts, allStats] = await Promise.all([
+        issueService.getIssues({ limit: 100 }),
+        departmentService.getDepartments(),
+        issueService.getStats()
+      ]);
 
-      // Fetch all campus issues with joined student and department
-      const { data: issuesData, error: issuesErr } = await supabase
-        .from('issues')
-        .select(`
-          id,
-          report_number,
-          title,
-          description,
-          category,
-          location,
-          image_url,
-          status,
-          created_at,
-          updated_at,
-          assigned_department_id,
-          student_id,
-          departments:assigned_department_id (id, name),
-          student:student_id (id, full_name, email)
-        `)
-        .order('created_at', { ascending: false });
-
-      if (issuesErr) throw issuesErr;
-      setIssues(issuesData || []);
-
-      // Fetch departments
-      const { data: deptData, error: deptErr } = await supabase
-        .from('departments')
-        .select('*')
-        .order('name');
-
-      if (deptErr) console.warn('Error fetching departments:', deptErr);
-      setDepartments(deptData || []);
+      setIssues(allIssues || []);
+      setDepartments(allDepts || []);
+      setStats(allStats);
     } catch (err) {
-      console.error('Error fetching admin data:', err);
+      console.error('Failed to load admin data:', err);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchData();
-  }, [isConfigured]);
+    loadAdminData();
+  }, []);
 
-  // Derived filter
-  const filteredIssues = issues.filter((item) => {
-    const q = searchQuery.toLowerCase();
-    const matchesSearch =
-      item.title?.toLowerCase().includes(q) ||
-      item.report_number?.toLowerCase().includes(q) ||
-      item.location?.toLowerCase().includes(q) ||
-      item.student?.full_name?.toLowerCase().includes(q) ||
-      item.student?.email?.toLowerCase().includes(q);
-
-    const matchesStatus =
-      statusFilter === 'all' || item.status.toLowerCase() === statusFilter.toLowerCase();
-
-    const matchesDept =
-      deptFilter === 'all' || item.assigned_department_id === deptFilter;
-
-    const matchesCat =
-      categoryFilter === 'all' || item.category === categoryFilter;
-
-    return matchesSearch && matchesStatus && matchesDept && matchesCat;
-  });
-
-  // Calculate statistics
-  const totalCount = issues.length;
-  const pendingCount = issues.filter((i) => i.status === 'pending').length;
-  const inProgressCount = issues.filter((i) =>
-    ['under_review', 'assigned', 'in_progress'].includes(i.status)
-  ).length;
-  const resolvedCount = issues.filter((i) =>
-    ['resolved', 'closed'].includes(i.status)
-  ).length;
-
-  const openQuickModal = (issue) => {
-    setSelectedIssue(issue);
-    setModalStatus(issue.status);
-    setModalDeptId(issue.assigned_department_id || '');
-    setModalRemarks('');
-  };
-
-  const closeQuickModal = () => {
-    setSelectedIssue(null);
-    setModalRemarks('');
-  };
-
-  const handleQuickUpdate = async (e) => {
-    e.preventDefault();
-    if (!selectedIssue) return;
-
+  const handleStatusChange = async (issueId, newStatus) => {
     try {
-      setModalSubmitting(true);
-
-      const statusChanged = modalStatus !== selectedIssue.status;
-      const deptChanged = modalDeptId !== (selectedIssue.assigned_department_id || '');
-
-      // Update issue table
-      const { error: updErr } = await supabase
-        .from('issues')
-        .update({
-          status: modalStatus,
-          assigned_department_id: modalDeptId || null,
-          updated_at: new Date().toISOString(),
-        })
-        .eq('id', selectedIssue.id);
-
-      if (updErr) throw updErr;
-
-      // Add to issue_updates audit log
-      await supabase.from('issue_updates').insert({
-        issue_id: selectedIssue.id,
-        previous_status: selectedIssue.status,
-        new_status: modalStatus,
-        remarks: modalRemarks.trim() || `Status updated to ${modalStatus.replace('_', ' ')}`,
-        updated_by: user.id,
-      });
-
-      // Notify the student
-      await supabase.from('notifications').insert({
-        user_id: selectedIssue.student_id,
-        issue_id: selectedIssue.id,
-        title: `Status Update: ${selectedIssue.report_number}`,
-        message: modalRemarks.trim()
-          ? `Admin remark: "${modalRemarks.trim()}" (Status: ${modalStatus.replace('_', ' ').toUpperCase()})`
-          : `Your report status was changed to ${modalStatus.replace('_', ' ').toUpperCase()}.`,
-      });
-
-      closeQuickModal();
-      await fetchData();
+      await issueService.updateIssueStatus(issueId, newStatus, `Administrator marked ticket as ${newStatus}`, undefined, user);
+      loadAdminData();
     } catch (err) {
-      console.error('Quick update failed:', err);
-      alert('Failed to update issue: ' + err.message);
-    } finally {
-      setModalSubmitting(false);
+      console.error('Failed to update status:', err);
     }
   };
 
-  const exportCSV = () => {
-    if (issues.length === 0) return;
-    const headers = ['Report Number', 'Title', 'Category', 'Location', 'Status', 'Department', 'Student', 'Created At'];
-    const rows = filteredIssues.map((i) => [
-      `"${i.report_number}"`,
-      `"${i.title?.replace(/"/g, '""')}"`,
-      `"${i.category}"`,
-      `"${i.location}"`,
-      `"${i.status}"`,
-      `"${i.departments?.name || 'Unassigned'}"`,
-      `"${i.student?.full_name || i.student?.email || 'Unknown'}"`,
-      `"${new Date(i.created_at).toISOString()}"`,
-    ]);
-
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `CUSAT_UniSolve_Reports_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  const handleDepartmentChange = async (issueId, deptId) => {
+    try {
+      await issueService.updateIssueStatus(issueId, undefined, 'Assigned to new department', deptId, user);
+      loadAdminData();
+    } catch (err) {
+      console.error('Failed to update department:', err);
+    }
   };
 
+  const handlePostAnnouncement = async (e) => {
+    e.preventDefault();
+    if (!annTitle.trim() || !annContent.trim()) return;
+
+    try {
+      setPostingAnn(true);
+      await announcementService.createAnnouncement({
+        title: annTitle.trim(),
+        content: annContent.trim(),
+        category: annCategory,
+        is_urgent: annUrgent,
+        created_by: user?.id,
+      });
+
+      setShowAnnounceModal(false);
+      setAnnTitle('');
+      setAnnContent('');
+    } catch (err) {
+      console.error('Failed to post announcement:', err);
+    } finally {
+      setPostingAnn(false);
+    }
+  };
+
+  const filteredIssues = issues.filter((i) => {
+    const matchStatus = statusFilter === 'All' || i.status.toLowerCase() === statusFilter.toLowerCase().replace(' ', '_');
+    const matchDept = deptFilter === 'All' || i.department_id === deptFilter;
+    const matchSearch = !searchTerm.trim() ||
+      i.title?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      i.report_number?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      i.location?.toLowerCase().includes(searchTerm.toLowerCase());
+    return matchStatus && matchDept && matchSearch;
+  });
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 space-y-8">
-      {/* Admin Header */}
+    <div className="p-6 lg:p-8 space-y-8 max-w-[1440px] mx-auto select-text">
+      
+      {/* Top Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#641B45]/15 text-[#641B45] text-xs font-semibold mb-2">
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            CUSAT Estate & Maintenance Command
-          </div>
-          <h1 className="font-serif text-2xl sm:text-4xl font-bold text-[#48152F]">
+          <h1 className="font-heading font-extrabold text-2xl sm:text-3xl text-[#171717] tracking-tight">
             Administrator Console
           </h1>
-          <p className="text-sm text-gray-600 mt-1">
-            Review all registered campus issues, assign specialized departments, and provide audit updates.
+          <p className="text-xs sm:text-sm text-unisolve-secondary mt-1">
+            Dispatch tickets, manage department assignments, and publish campus announcements.
           </p>
         </div>
 
         <div className="flex items-center gap-3">
           <button
-            onClick={exportCSV}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[#E8DCC4] bg-white text-xs font-semibold text-[#48152F] hover:bg-gray-50 shadow-sm"
+            onClick={() => setShowAnnounceModal(true)}
+            className="px-4 py-2.5 rounded-2xl bg-white text-[#171717] border border-gray-200 text-xs sm:text-sm font-bold hover:bg-gray-50 transition-colors shadow-xs flex items-center gap-2 cursor-pointer"
           >
-            <Download className="w-4 h-4 text-[#C96735]" /> Export CSV
+            <Megaphone size={15} />
+            <span>Broadcast Notice</span>
           </button>
-          <Link
-            to="/admin/departments"
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#48152F] hover:bg-[#641B45] text-white text-xs font-bold shadow-md transition-colors"
+
+          <button
+            onClick={() => navigate('/report')}
+            className="px-5 py-2.5 rounded-2xl bg-[#171717] text-white text-xs sm:text-sm font-bold hover:bg-black transition-colors flex items-center gap-2 shadow-sm cursor-pointer"
           >
-            <Building className="w-4 h-4 text-[#E6BD48]" /> Manage Departments
-          </Link>
+            <Plus size={16} />
+            <span>New Ticket</span>
+          </button>
         </div>
       </div>
 
-      {/* Stats Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
-        <div className="p-5 sm:p-6 rounded-3xl bg-white border border-[#E8DCC4] shadow-warm space-y-1">
-          <div className="flex items-center justify-between text-gray-400">
-            <span className="text-xs font-bold uppercase tracking-wider text-gray-500">All Reports</span>
-            <Layers className="w-4 h-4 text-[#48152F]" />
-          </div>
-          <p className="text-3xl font-serif font-bold text-[#48152F]">{totalCount}</p>
-          <p className="text-[11px] text-gray-400">Across all campus cells</p>
-        </div>
-
-        <div className="p-5 sm:p-6 rounded-3xl bg-white border border-[#E8DCC4] shadow-warm space-y-1">
-          <div className="flex items-center justify-between text-gray-400">
-            <span className="text-xs font-bold uppercase tracking-wider text-gray-500">Pending Review</span>
-            <Clock className="w-4 h-4 text-[#D2A62E]" />
-          </div>
-          <p className="text-3xl font-serif font-bold text-[#D2A62E]">{pendingCount}</p>
-          <p className="text-[11px] text-gray-400">Requires triage/department</p>
-        </div>
-
-        <div className="p-5 sm:p-6 rounded-3xl bg-white border border-[#E8DCC4] shadow-warm space-y-1">
-          <div className="flex items-center justify-between text-gray-400">
-            <span className="text-xs font-bold uppercase tracking-wider text-gray-500">In Resolution</span>
-            <AlertTriangle className="w-4 h-4 text-[#C96735]" />
-          </div>
-          <p className="text-3xl font-serif font-bold text-[#C96735]">{inProgressCount}</p>
-          <p className="text-[11px] text-gray-400">Active maintenance jobs</p>
-        </div>
-
-        <div className="p-5 sm:p-6 rounded-3xl bg-white border border-[#E8DCC4] shadow-warm space-y-1">
-          <div className="flex items-center justify-between text-gray-400">
-            <span className="text-xs font-bold uppercase tracking-wider text-gray-500">Resolved Cases</span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-          </div>
-          <p className="text-3xl font-serif font-bold text-emerald-700">{resolvedCount}</p>
-          <p className="text-[11px] text-gray-400">Verified & closed</p>
-        </div>
+      {/* Overview Stat Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-5">
+        <StatCard
+          title="Total Issues"
+          value={stats.total}
+          badgeText="All Time"
+          bg="bg-unisolve-blue"
+          icon={FolderOpen}
+        />
+        <StatCard
+          title="Pending Triage"
+          value={stats.pending}
+          badgeText="Requires Action"
+          bg="bg-unisolve-lavender"
+          icon={AlertCircle}
+        />
+        <StatCard
+          title="In Progress"
+          value={stats.inProgress}
+          badgeText="Active Work"
+          bg="bg-unisolve-yellow"
+          icon={Clock}
+        />
+        <StatCard
+          title="Resolved"
+          value={stats.resolved}
+          badgeText={`${stats.resolutionRate}% Rate`}
+          bg="bg-unisolve-mint"
+          icon={CheckCircle2}
+        />
       </div>
 
-      {/* Filter and Search Bar */}
-      <div className="bg-white rounded-3xl border border-[#E8DCC4] shadow-warm p-4 sm:p-6 space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 sm:gap-4">
-          <div className="sm:col-span-4 relative">
-            <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+      {/* Issues Management Table */}
+      <div className="bg-white rounded-3xl p-6 shadow-card border border-gray-100 space-y-5">
+        {/* Filter controls */}
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+          <div className="relative flex-1 max-w-md">
+            <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-unisolve-secondary">
+              <Search size={15} />
+            </div>
             <input
               type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by title, student, report #, or location..."
-              className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-[#C96735] text-xs sm:text-sm bg-gray-50/50"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Search by report ID, title, or location..."
+              className="w-full pl-10 pr-3.5 py-2 text-xs font-medium bg-unisolve-lightGrey rounded-xl border border-transparent focus:outline-none focus:bg-white focus:border-unisolve-accent transition-all text-[#171717]"
             />
           </div>
 
-          <div className="sm:col-span-3">
+          <div className="flex items-center gap-3">
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-xl border border-gray-300 text-xs sm:text-sm bg-gray-50/50"
+              className="px-3.5 py-2 text-xs font-medium bg-unisolve-lightGrey rounded-xl border border-transparent focus:outline-none focus:bg-white focus:border-unisolve-accent transition-all text-[#171717]"
             >
-              <option value="all">All Statuses</option>
-              <option value="pending">Pending Review</option>
-              <option value="under_review">Under Review</option>
-              <option value="assigned">Department Assigned</option>
-              <option value="in_progress">In Progress</option>
-              <option value="resolved">Resolved</option>
-              <option value="closed">Closed</option>
-              <option value="rejected">Rejected</option>
+              <option value="All">All Statuses</option>
+              <option value="Pending">Pending Only</option>
+              <option value="In Progress">In Progress Only</option>
+              <option value="Resolved">Resolved Only</option>
             </select>
-          </div>
 
-          <div className="sm:col-span-3">
             <select
               value={deptFilter}
               onChange={(e) => setDeptFilter(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-xl border border-gray-300 text-xs sm:text-sm bg-gray-50/50"
+              className="px-3.5 py-2 text-xs font-medium bg-unisolve-lightGrey rounded-xl border border-transparent focus:outline-none focus:bg-white focus:border-unisolve-accent transition-all text-[#171717]"
             >
-              <option value="all">All Departments</option>
-              {departments.map((dept) => (
-                <option key={dept.id} value={dept.id}>
-                  {dept.name}
-                </option>
+              <option value="All">All Departments</option>
+              {departments.map((d) => (
+                <option key={d.id} value={d.id}>{d.name}</option>
               ))}
             </select>
           </div>
-
-          <div className="sm:col-span-2">
-            <button
-              onClick={() => {
-                setSearchQuery('');
-                setStatusFilter('all');
-                setDeptFilter('all');
-                setCategoryFilter('all');
-              }}
-              className="w-full py-2.5 rounded-xl border border-gray-300 hover:bg-gray-50 text-xs font-semibold text-gray-600"
-            >
-              Reset Filters
-            </button>
-          </div>
         </div>
 
-        <div className="flex items-center justify-between text-xs text-gray-500 pt-2 border-t border-[#FAF5EC]">
-          <span>
-            Showing <strong className="text-[#48152F]">{filteredIssues.length}</strong> of {issues.length} campus reports
-          </span>
-        </div>
-      </div>
-
-      {/* Issues Table */}
-      <div className="bg-white rounded-3xl border border-[#E8DCC4] shadow-warm overflow-hidden">
-        {loading ? (
-          <div className="p-16 text-center text-sm text-gray-500 flex flex-col items-center justify-center gap-2">
-            <Loader2 className="w-8 h-8 animate-spin text-[#C96735]" />
-            Loading all campus reports...
-          </div>
-        ) : filteredIssues.length === 0 ? (
-          <div className="p-16 text-center text-sm text-gray-500">
-            No campus issues matched the current search criteria.
+        {/* Table */}
+        {filteredIssues.length === 0 ? (
+          <div className="py-12 text-center text-xs text-unisolve-secondary">
+            No issues match the selected filters.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[#FAF5EC] border-b border-[#E8DCC4] text-[#48152F] uppercase tracking-wider font-bold">
+              <thead className="bg-unisolve-lightGrey text-unisolve-secondary font-bold uppercase tracking-wider">
                 <tr>
-                  <th className="py-4 px-6">Ref & Title</th>
-                  <th className="py-4 px-4">Student</th>
-                  <th className="py-4 px-4">Location & Category</th>
-                  <th className="py-4 px-4">Department</th>
-                  <th className="py-4 px-4">Status</th>
-                  <th className="py-4 px-4">Date</th>
-                  <th className="py-4 px-6 text-right">Actions</th>
+                  <th className="py-3 px-4 rounded-l-xl">Ticket # & Title</th>
+                  <th className="py-3 px-4">Location</th>
+                  <th className="py-3 px-4">Reporter</th>
+                  <th className="py-3 px-4">Department</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 rounded-r-xl text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#FAF5EC]">
-                {filteredIssues.map((item) => (
-                  <tr key={item.id} className="hover:bg-[#FAF5EC]/30 transition-colors">
-                    {/* Ref & Title */}
-                    <td className="py-4 px-6">
-                      <div className="space-y-1">
-                        <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-[#FAF5EC] text-[#48152F] border border-[#E8DCC4]">
-                          {item.report_number}
-                        </span>
-                        <Link
-                          to={`/issues/${item.id}`}
-                          className="block font-semibold text-sm text-[#171316] hover:text-[#641B45] transition-colors max-w-xs truncate"
+              <tbody className="divide-y divide-gray-50">
+                {filteredIssues.map((issue) => {
+                  const statusInfo = STATUS_BADGES[issue.status] || STATUS_BADGES.pending;
+
+                  return (
+                    <tr key={issue.id} className="hover:bg-unisolve-lightGrey/40 transition-colors">
+                      <td className="py-3.5 px-4 font-semibold text-[#171717]">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-[11px] text-unisolve-secondary">
+                            #{issue.report_number || issue.id.slice(0, 8)}
+                          </span>
+                          <span className="truncate max-w-[220px] block font-heading font-bold">
+                            {issue.title}
+                          </span>
+                        </div>
+                      </td>
+
+                      <td className="py-3.5 px-4 text-unisolve-secondary truncate max-w-[150px]">
+                        {issue.location}
+                      </td>
+
+                      <td className="py-3.5 px-4 text-[#171717]">
+                        {issue.profiles?.full_name || 'Student'}
+                      </td>
+
+                      {/* Department Assignment Dropdown */}
+                      <td className="py-3.5 px-4">
+                        <select
+                          value={issue.department_id || ''}
+                          onChange={(e) => handleDepartmentChange(issue.id, e.target.value)}
+                          className="px-2 py-1 text-xs rounded-lg bg-unisolve-lightGrey border border-gray-200 text-[#171717] focus:outline-none"
                         >
-                          {item.title}
-                        </Link>
-                      </div>
-                    </td>
+                          <option value="">Unassigned</option>
+                          {departments.map((d) => (
+                            <option key={d.id} value={d.id}>{d.name}</option>
+                          ))}
+                        </select>
+                      </td>
 
-                    {/* Student */}
-                    <td className="py-4 px-4">
-                      <p className="font-semibold text-gray-800">
-                        {item.student?.full_name || 'Student'}
-                      </p>
-                      <p className="text-[11px] text-gray-400 max-w-[140px] truncate">
-                        {item.student?.email}
-                      </p>
-                    </td>
+                      {/* Status Dropdown */}
+                      <td className="py-3.5 px-4">
+                        <select
+                          value={issue.status}
+                          onChange={(e) => handleStatusChange(issue.id, e.target.value)}
+                          className={`px-2.5 py-1 text-xs font-bold rounded-lg border-none focus:outline-none ${statusInfo.bg}`}
+                        >
+                          <option value="pending">Pending</option>
+                          <option value="in_progress">In Progress</option>
+                          <option value="resolved">Resolved</option>
+                        </select>
+                      </td>
 
-                    {/* Location & Category */}
-                    <td className="py-4 px-4">
-                      <div className="space-y-1">
-                        <p className="text-gray-700 font-medium flex items-center gap-1 max-w-[180px] truncate">
-                          <MapPin className="w-3 h-3 text-[#C96735] flex-shrink-0" />
-                          <span className="truncate">{item.location}</span>
-                        </p>
-                        <p className="text-[11px] text-gray-400 flex items-center gap-1 max-w-[180px] truncate">
-                          <Tag className="w-3 h-3 text-gray-400 flex-shrink-0" />
-                          <span className="truncate">{item.category}</span>
-                        </p>
-                      </div>
-                    </td>
-
-                    {/* Department */}
-                    <td className="py-4 px-4">
-                      {item.departments?.name ? (
-                        <span className="font-medium text-[#641B45] bg-[#641B45]/10 px-2 py-1 rounded-md text-[11px]">
-                          {item.departments.name}
-                        </span>
-                      ) : (
-                        <span className="text-gray-400 italic">Unassigned</span>
-                      )}
-                    </td>
-
-                    {/* Status */}
-                    <td className="py-4 px-4">
-                      <StatusBadge status={item.status} size="sm" />
-                    </td>
-
-                    {/* Date */}
-                    <td className="py-4 px-4 text-gray-400 text-[11px] whitespace-nowrap">
-                      {new Date(item.created_at).toLocaleDateString([], {
-                        month: 'short',
-                        day: 'numeric',
-                      })}
-                    </td>
-
-                    {/* Actions */}
-                    <td className="py-4 px-6 text-right whitespace-nowrap">
-                      <div className="flex items-center justify-end gap-2">
+                      <td className="py-3.5 px-4 text-right">
                         <button
-                          onClick={() => openQuickModal(item)}
-                          className="px-3 py-1.5 rounded-lg bg-[#FAF5EC] hover:bg-[#F5E8CF] text-[#48152F] font-bold border border-[#E8DCC4] transition-colors"
+                          onClick={() => setSelectedIssue(issue)}
+                          className="p-1.5 rounded-lg text-unisolve-secondary hover:text-[#171717] hover:bg-gray-100 transition-colors cursor-pointer"
+                          title="Inspect details"
                         >
-                          Triage / Update
+                          <Eye size={15} />
                         </button>
-                        <Link
-                          to={`/issues/${item.id}`}
-                          title="Open Full Details"
-                          className="p-1.5 rounded-lg text-gray-400 hover:text-[#48152F] hover:bg-gray-100"
-                        >
-                          <ExternalLink className="w-4 h-4" />
-                        </Link>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
       </div>
 
-      {/* Quick Action Modal */}
-      {selectedIssue && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-[#E8DCC4] shadow-2xl max-w-lg w-full p-6 sm:p-8 space-y-5 animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between border-b border-[#FAF5EC] pb-3">
-              <div>
-                <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-[#FAF5EC] text-[#48152F] border border-[#E8DCC4]">
-                  {selectedIssue.report_number}
-                </span>
-                <h3 className="font-serif font-bold text-lg text-[#48152F] mt-1 line-clamp-1">
-                  {selectedIssue.title}
-                </h3>
-              </div>
-              <button
-                onClick={closeQuickModal}
-                className="p-1 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100"
-              >
-                <X className="w-5 h-5" />
-              </button>
+      {/* Broadcast Announcement Modal */}
+      {showAnnounceModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs">
+          <div className="w-full max-w-lg bg-white rounded-3xl p-6 sm:p-7 shadow-2xl space-y-5 border border-gray-100">
+            <div>
+              <h3 className="font-heading font-extrabold text-lg text-[#171717]">
+                Broadcast Campus Notice
+              </h3>
+              <p className="text-xs text-unisolve-secondary">
+                Publish a maintenance or safety alert to all campus members.
+              </p>
             </div>
 
-            <form onSubmit={handleQuickUpdate} className="space-y-4 text-xs">
+            <form onSubmit={handlePostAnnouncement} className="space-y-4">
               <div>
-                <label className="block font-bold uppercase tracking-wider text-[#48152F] mb-1">
-                  Change Issue Status
+                <label className="block text-xs font-bold text-[#171717] mb-1">
+                  Title *
                 </label>
-                <select
-                  value={modalStatus}
-                  onChange={(e) => setModalStatus(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl border border-gray-300 text-sm font-medium bg-gray-50/50"
-                >
-                  <option value="pending">Pending Review</option>
-                  <option value="under_review">Under Review</option>
-                  <option value="assigned">Department Assigned</option>
-                  <option value="in_progress">In Progress</option>
-                  <option value="resolved">Mark as Resolved</option>
-                  <option value="closed">Close Report</option>
-                  <option value="rejected">Reject Report</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block font-bold uppercase tracking-wider text-[#48152F] mb-1">
-                  Assign Campus Department
-                </label>
-                <select
-                  value={modalDeptId}
-                  onChange={(e) => setModalDeptId(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-xl border border-gray-300 text-sm font-medium bg-gray-50/50"
-                >
-                  <option value="">-- No Department Assigned --</option>
-                  {departments.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block font-bold uppercase tracking-wider text-[#48152F] mb-1">
-                  Administrative Remark
-                </label>
-                <textarea
-                  rows={3}
-                  value={modalRemarks}
-                  onChange={(e) => setModalRemarks(e.target.value)}
-                  placeholder="Notes explaining this action to the student..."
-                  className="w-full p-3 rounded-xl border border-gray-300 text-sm bg-gray-50/50 resize-y"
+                <input
+                  type="text"
+                  required
+                  value={annTitle}
+                  onChange={(e) => setAnnTitle(e.target.value)}
+                  placeholder="e.g. Planned Power Interruption in Block B"
+                  className="w-full px-3.5 py-2 text-xs font-medium bg-unisolve-lightGrey rounded-xl border border-transparent focus:outline-none focus:bg-white focus:border-unisolve-accent"
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#FAF5EC]">
+              <div>
+                <label className="block text-xs font-bold text-[#171717] mb-1">
+                  Category
+                </label>
+                <select
+                  value={annCategory}
+                  onChange={(e) => setAnnCategory(e.target.value)}
+                  className="w-full px-3.5 py-2 text-xs font-medium bg-unisolve-lightGrey rounded-xl border border-transparent focus:outline-none focus:bg-white"
+                >
+                  <option value="General">General Campus Notice</option>
+                  <option value="Electricity">Electricity Interruption</option>
+                  <option value="Water">Water Supply Notice</option>
+                  <option value="Civil">Civil Work Advisory</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#171717] mb-1">
+                  Content *
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={annContent}
+                  onChange={(e) => setAnnContent(e.target.value)}
+                  placeholder="Provide affected blocks, timeframes, and guidance..."
+                  className="w-full p-3 text-xs font-medium bg-unisolve-lightGrey rounded-xl border border-transparent focus:outline-none focus:bg-white leading-relaxed"
+                />
+              </div>
+
+              <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  id="urg"
+                  checked={annUrgent}
+                  onChange={(e) => setAnnUrgent(e.target.checked)}
+                  className="w-4 h-4 rounded-md accent-[#171717]"
+                />
+                <label htmlFor="urg" className="text-xs font-semibold text-[#171717] cursor-pointer">
+                  Mark as urgent high-priority notice
+                </label>
+              </div>
+
+              <div className="pt-2 flex justify-end gap-2.5">
                 <button
                   type="button"
-                  onClick={closeQuickModal}
-                  className="px-4 py-2 rounded-xl border border-gray-300 text-gray-600 font-semibold text-xs hover:bg-gray-50"
+                  onClick={() => setShowAnnounceModal(false)}
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-unisolve-secondary hover:text-[#171717]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={modalSubmitting}
-                  className="px-6 py-2 rounded-xl bg-[#48152F] text-white font-bold text-xs hover:bg-[#641B45] shadow flex items-center gap-1.5 disabled:opacity-50"
+                  disabled={postingAnn}
+                  className="px-5 py-2 rounded-xl bg-[#171717] text-white text-xs font-bold hover:bg-black transition-colors"
                 >
-                  {modalSubmitting ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#E6BD48]" />
-                      Saving...
-                    </>
-                  ) : (
-                    <>
-                      <Send className="w-3.5 h-3.5 text-[#E6BD48]" />
-                      Save Changes
-                    </>
-                  )}
+                  {postingAnn ? 'Publishing...' : 'Publish Announcement'}
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
+
+      {/* Detail Modal */}
+      {selectedIssue && (
+        <ReportDetailModal
+          report={selectedIssue}
+          onClose={() => setSelectedIssue(null)}
+          onRefresh={loadAdminData}
+        />
+      )}
+
     </div>
   );
 }

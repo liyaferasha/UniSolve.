@@ -1,270 +1,322 @@
-import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import StatusBadge from '../components/StatusBadge';
-import {
-  FileText,
-  Search,
-  Filter,
-  PlusCircle,
-  MapPin,
-  Tag,
+import React, { useState, useEffect } from 'react';
+import { useSearchParams, useNavigate } from 'react-router-dom';
+import { 
+  Plus, 
+  Search, 
+  Filter, 
+  FolderOpen,
   Calendar,
-  Building,
+  MapPin,
+  Clock,
+  ArrowUpDown,
   ChevronRight,
-  Loader2,
-  SlidersHorizontal,
+  Zap,
+  Droplets,
+  Sparkles,
+  Wrench
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { issueService } from '../services/issueService';
+import ReportDetailModal from '../components/ReportDetailModal';
+
+const STATUS_TABS = ['All', 'Pending', 'In Progress', 'Resolved'];
+const CATEGORIES = ['All Categories', 'Electricity', 'Cleanliness', 'Water', 'Infrastructure'];
+
+const STATUS_BADGES = {
+  pending: { label: 'Pending', bg: 'bg-[#FEECEC] text-[#D9828B]' },
+  in_progress: { label: 'In Progress', bg: 'bg-[#FEF7EC] text-[#D8AE68]' },
+  resolved: { label: 'Resolved', bg: 'bg-[#ECFDF3] text-[#78B99B]' },
+};
+
+const CATEGORY_ICONS = {
+  Electricity: Zap,
+  Cleanliness: Sparkles,
+  Water: Droplets,
+  Infrastructure: Wrench,
+};
 
 export default function MyReports() {
-  const { user, isConfigured } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const { user } = useAuth();
+
   const [reports, setReports] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [selectedReport, setSelectedReport] = useState(null);
 
-  // Filters
-  const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [categoryFilter, setCategoryFilter] = useState('all');
+  const activeTab = searchParams.get('status') || 'All';
+  const activeCategory = searchParams.get('category') || 'All Categories';
+  const querySearch = searchParams.get('q') || '';
+  const queryId = searchParams.get('id') || '';
 
-  const fetchReports = async () => {
-    if (!user || !isConfigured) {
-      setLoading(false);
-      return;
-    }
+  const [localSearch, setLocalSearch] = useState(querySearch);
+  const [sortBy, setSortBy] = useState('newest'); // 'newest' | 'oldest'
 
+  const loadReports = async () => {
+    if (!user?.id) return;
     try {
       setLoading(true);
-      const { data, error } = await supabase
-        .from('issues')
-        .select(`
-          id,
-          report_number,
-          title,
-          description,
-          category,
-          location,
-          image_url,
-          status,
-          created_at,
-          assigned_department_id,
-          departments:assigned_department_id (name)
-        `)
-        .eq('student_id', user.id)
-        .order('created_at', { ascending: false });
-
-      if (error) throw error;
+      const data = await issueService.getIssues({ userId: user.id });
       setReports(data || []);
+
+      if (queryId) {
+        const match = data.find(r => r.id === queryId || r.report_number === queryId);
+        if (match) setSelectedReport(match);
+      }
     } catch (err) {
-      console.error('Error fetching student reports:', err);
+      console.error('Failed to load my reports:', err);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchReports();
-  }, [user?.id, isConfigured]);
+    loadReports();
+  }, [user?.id, queryId]);
 
-  // Derived filter
-  const filteredReports = reports.filter((item) => {
-    const matchesSearch =
-      item.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.report_number.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      item.location.toLowerCase().includes(searchQuery.toLowerCase());
+  const handleTabChange = (tab) => {
+    const newParams = new URLSearchParams(searchParams);
+    if (tab === 'All') newParams.delete('status');
+    else newParams.set('status', tab);
+    setSearchParams(newParams);
+  };
 
-    const matchesStatus =
-      statusFilter === 'all' || item.status.toLowerCase() === statusFilter.toLowerCase();
+  const handleCategoryChange = (cat) => {
+    const newParams = new URLSearchParams(searchParams);
+    if (cat === 'All Categories') newParams.delete('category');
+    else newParams.set('category', cat);
+    setSearchParams(newParams);
+  };
 
-    const matchesCategory =
-      categoryFilter === 'all' || item.category === categoryFilter;
+  const handleSearchChange = (val) => {
+    setLocalSearch(val);
+    const newParams = new URLSearchParams(searchParams);
+    if (val.trim()) newParams.set('q', val.trim());
+    else newParams.delete('q');
+    setSearchParams(newParams);
+  };
 
-    return matchesSearch && matchesStatus && matchesCategory;
+  // Filter & Sort
+  const filteredReports = reports.filter((r) => {
+    const matchStatus = activeTab === 'All' || r.status.toLowerCase() === activeTab.toLowerCase().replace(' ', '_');
+    const matchCategory = activeCategory === 'All Categories' || r.category === activeCategory;
+    const matchSearch = !localSearch.trim() ||
+      r.title?.toLowerCase().includes(localSearch.toLowerCase()) ||
+      r.location?.toLowerCase().includes(localSearch.toLowerCase()) ||
+      r.report_number?.toLowerCase().includes(localSearch.toLowerCase());
+    return matchStatus && matchCategory && matchSearch;
+  }).sort((a, b) => {
+    if (sortBy === 'newest') return new Date(b.created_at) - new Date(a.created_at);
+    return new Date(a.created_at) - new Date(b.created_at);
   });
 
-  const categoriesList = Array.from(new Set(reports.map((r) => r.category))).filter(Boolean);
-
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 space-y-8">
+    <div className="p-6 lg:p-8 space-y-6 max-w-[1440px] mx-auto select-text">
+      
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-serif text-2xl sm:text-4xl font-bold text-[#48152F]">
-            My Submitted Reports
+          <h1 className="font-heading font-extrabold text-2xl sm:text-3xl text-[#171717] tracking-tight">
+            My Reports
           </h1>
-          <p className="text-sm text-gray-600 mt-1">
-            Review and track all issues you have registered with the university administration.
+          <p className="text-xs sm:text-sm text-unisolve-secondary mt-1">
+            Track real-time progress and maintenance actions on your campus tickets.
           </p>
         </div>
 
-        <Link
-          to="/submit"
-          className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-[#C96735] hover:bg-[#b0572a] text-white font-bold text-sm shadow-md transition-all self-start sm:self-auto"
+        <button
+          onClick={() => navigate('/report')}
+          className="px-5 py-2.5 rounded-2xl bg-[#171717] text-white text-xs sm:text-sm font-bold hover:bg-black transition-colors flex items-center justify-center gap-2 shadow-sm cursor-pointer self-start sm:self-auto"
         >
-          <PlusCircle className="w-4 h-4" />
-          Submit New Issue
-        </Link>
+          <Plus size={16} />
+          <span>Report New Issue</span>
+        </button>
       </div>
 
-      {/* Filter and Search Bar */}
-      <div className="bg-white rounded-3xl border border-[#E8DCC4] shadow-warm p-4 sm:p-6 space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 sm:gap-4">
-          {/* Search Box */}
+      {/* Filter Tabs & Search Bar */}
+      <div className="bg-white rounded-3xl p-5 shadow-card border border-gray-100 space-y-4">
+        {/* Status Tabs */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-xs font-bold text-unisolve-secondary uppercase mr-1 hidden sm:inline">
+            Status:
+          </span>
+          {STATUS_TABS.map((tab) => {
+            const isActive = activeTab === tab;
+            const count = tab === 'All' 
+              ? reports.length 
+              : reports.filter(r => r.status.toLowerCase() === tab.toLowerCase().replace(' ', '_')).length;
+
+            return (
+              <button
+                key={tab}
+                onClick={() => handleTabChange(tab)}
+                className={`
+                  px-4 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5
+                  ${isActive 
+                    ? 'bg-[#171717] text-white shadow-xs' 
+                    : 'bg-unisolve-lightGrey text-unisolve-secondary hover:text-[#171717]'
+                  }
+                `}
+              >
+                <span>{tab}</span>
+                <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+                  isActive ? 'bg-white/20 text-white' : 'bg-white text-unisolve-secondary'
+                }`}>
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Search, Category, Sorting Row */}
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 pt-3 border-t border-gray-100">
           <div className="sm:col-span-6 relative">
-            <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-unisolve-secondary">
+              <Search size={15} />
+            </div>
             <input
               type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by report # (e.g. CUSAT-2026), title, or location..."
-              className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-[#C96735] text-sm bg-gray-50/50"
+              value={localSearch}
+              onChange={(e) => handleSearchChange(e.target.value)}
+              placeholder="Search reports by keyword, building, or ticket #..."
+              className="w-full pl-10 pr-3.5 py-2 text-xs font-medium bg-unisolve-lightGrey rounded-xl border border-transparent focus:outline-none focus:bg-white focus:border-unisolve-accent transition-all text-[#171717]"
             />
           </div>
 
-          {/* Status Filter */}
           <div className="sm:col-span-3">
             <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-[#C96735] text-sm bg-gray-50/50"
+              value={activeCategory}
+              onChange={(e) => handleCategoryChange(e.target.value)}
+              className="w-full px-3.5 py-2 text-xs font-medium bg-unisolve-lightGrey rounded-xl border border-transparent focus:outline-none focus:bg-white focus:border-unisolve-accent transition-all text-[#171717]"
             >
-              <option value="all">All Statuses</option>
-              <option value="pending">Pending Review</option>
-              <option value="under_review">Under Review</option>
-              <option value="assigned">Department Assigned</option>
-              <option value="in_progress">In Progress</option>
-              <option value="resolved">Resolved</option>
-              <option value="closed">Closed</option>
-              <option value="rejected">Rejected</option>
-            </select>
-          </div>
-
-          {/* Category Filter */}
-          <div className="sm:col-span-3">
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-[#C96735] text-sm bg-gray-50/50"
-            >
-              <option value="all">All Categories</option>
-              {categoriesList.map((cat) => (
+              {CATEGORIES.map((cat) => (
                 <option key={cat} value={cat}>
                   {cat}
                 </option>
               ))}
             </select>
           </div>
-        </div>
 
-        {/* Results Count Tag */}
-        <div className="flex items-center justify-between text-xs text-gray-500 pt-2 border-t border-[#FAF5EC]">
-          <span>
-            Showing <strong className="text-[#48152F]">{filteredReports.length}</strong> of{' '}
-            {reports.length} reports
-          </span>
-          {(searchQuery || statusFilter !== 'all' || categoryFilter !== 'all') && (
-            <button
-              onClick={() => {
-                setSearchQuery('');
-                setStatusFilter('all');
-                setCategoryFilter('all');
-              }}
-              className="text-[#C96735] hover:underline font-semibold"
+          <div className="sm:col-span-3">
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+              className="w-full px-3.5 py-2 text-xs font-medium bg-unisolve-lightGrey rounded-xl border border-transparent focus:outline-none focus:bg-white focus:border-unisolve-accent transition-all text-[#171717]"
             >
-              Reset filters
-            </button>
-          )}
+              <option value="newest">Sort: Newest First</option>
+              <option value="oldest">Sort: Oldest First</option>
+            </select>
+          </div>
         </div>
       </div>
 
-      {/* Reports List */}
-      {loading ? (
-        <div className="p-16 text-center text-sm text-gray-500 flex flex-col items-center justify-center gap-2">
-          <Loader2 className="w-8 h-8 animate-spin text-[#C96735]" />
-          Loading reports from database...
-        </div>
-      ) : filteredReports.length === 0 ? (
-        <div className="bg-white rounded-3xl border border-[#E8DCC4] p-12 sm:p-16 text-center space-y-4">
-          <div className="w-16 h-16 mx-auto rounded-3xl bg-[#FAF5EC] border border-[#E8DCC4] flex items-center justify-center text-[#48152F]">
-            <FileText className="w-8 h-8" />
+      {/* Reports Grid / List */}
+      {filteredReports.length === 0 ? (
+        <div className="p-12 sm:p-16 bg-white rounded-3xl shadow-card border border-gray-100 text-center space-y-3">
+          <div className="w-14 h-14 rounded-2xl bg-unisolve-lightGrey mx-auto flex items-center justify-center text-unisolve-secondary">
+            <FolderOpen size={24} />
           </div>
-          <h2 className="font-serif text-xl font-bold text-[#48152F]">No Reports Found</h2>
-          <p className="text-xs sm:text-sm text-gray-500 max-w-sm mx-auto">
+          <h3 className="font-heading font-extrabold text-base text-[#171717]">
+            {reports.length === 0 ? 'No reports yet. Your campus needs your voice.' : 'No reports matching criteria'}
+          </h3>
+          <p className="text-xs text-unisolve-secondary max-w-sm mx-auto">
             {reports.length === 0
-              ? "You haven't submitted any campus reports yet. Notice an issue? File a report now."
-              : 'No reports matched your current search filters. Try adjusting your query or resetting filters.'}
+              ? 'Submit your first issue ticket to track repairs and ensure campus facilities remain safe.'
+              : 'Try clearing your search query or selecting a different status filter.'}
           </p>
-          {reports.length === 0 && (
-            <div className="pt-2">
-              <Link
-                to="/submit"
-                className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl font-bold text-sm bg-[#48152F] text-white hover:bg-[#641B45] transition-colors"
-              >
-                <PlusCircle className="w-4 h-4 text-[#E6BD48]" />
-                Report An Issue
-              </Link>
-            </div>
+          {reports.length === 0 ? (
+            <button
+              onClick={() => navigate('/report')}
+              className="mt-2 px-5 py-2.5 rounded-xl bg-[#171717] text-white text-xs font-bold hover:bg-black transition-colors"
+            >
+              Report an Issue
+            </button>
+          ) : (
+            <button
+              onClick={() => { setSearchParams(new URLSearchParams()); setLocalSearch(''); }}
+              className="mt-2 px-4 py-2 rounded-xl bg-unisolve-lightGrey text-xs font-bold text-[#171717] hover:bg-gray-200"
+            >
+              Clear Filters
+            </button>
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredReports.map((item) => (
-            <Link
-              key={item.id}
-              to={`/issues/${item.id}`}
-              className="bg-white rounded-3xl border border-[#E8DCC4] shadow-warm p-6 flex flex-col justify-between hover:shadow-warm-lg hover:border-[#C96735]/40 transition-all group"
-            >
-              <div className="space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-xs font-bold px-2.5 py-1 rounded-lg bg-[#FAF5EC] text-[#48152F] border border-[#E8DCC4]">
-                    {item.report_number}
-                  </span>
-                  <StatusBadge status={item.status} size="sm" />
-                </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {filteredReports.map((report) => {
+            const CatIcon = CATEGORY_ICONS[report.category] || Wrench;
+            const statusInfo = STATUS_BADGES[report.status] || STATUS_BADGES.pending;
 
+            return (
+              <div
+                key={report.id}
+                onClick={() => setSelectedReport(report)}
+                className="bg-white rounded-3xl p-5 sm:p-6 shadow-card border border-gray-100 hover:-translate-y-0.5 transition-all flex flex-col justify-between cursor-pointer group"
+              >
                 <div>
-                  <h3 className="font-bold text-base text-[#171316] group-hover:text-[#641B45] transition-colors line-clamp-2">
-                    {item.title}
-                  </h3>
-                  <p className="text-xs text-gray-600 line-clamp-2 mt-1 leading-relaxed">
-                    {item.description}
-                  </p>
-                </div>
+                  {/* Top line: Report ID & Status pill */}
+                  <div className="flex items-center justify-between gap-2 mb-3">
+                    <span className="font-mono text-xs font-bold px-2.5 py-0.5 rounded-full bg-unisolve-lightGrey text-[#171717]">
+                      #{report.report_number || report.id.slice(0, 8)}
+                    </span>
+                    <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${statusInfo.bg}`}>
+                      {statusInfo.label}
+                    </span>
+                  </div>
 
-                <div className="space-y-1.5 pt-2 border-t border-[#FAF5EC] text-xs text-gray-500">
-                  <div className="flex items-center gap-1.5 truncate">
-                    <MapPin className="w-3.5 h-3.5 text-[#C96735] flex-shrink-0" />
-                    <span className="truncate">{item.location}</span>
-                  </div>
-                  <div className="flex items-center gap-1.5 truncate">
-                    <Tag className="w-3.5 h-3.5 text-[#D2A62E] flex-shrink-0" />
-                    <span className="truncate">{item.category}</span>
-                  </div>
-                  {item.departments?.name && (
-                    <div className="flex items-center gap-1.5 text-[#641B45] font-semibold truncate">
-                      <Building className="w-3.5 h-3.5 flex-shrink-0" />
-                      <span className="truncate">{item.departments.name}</span>
+                  {/* Title & Category */}
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-2xl bg-unisolve-lightGrey flex items-center justify-center text-[#171717] shrink-0 mt-0.5">
+                      <CatIcon size={18} />
                     </div>
-                  )}
+                    <div className="min-w-0">
+                      <h3 className="font-heading font-bold text-sm text-[#171717] group-hover:text-unisolve-accent leading-snug line-clamp-2">
+                        {report.title}
+                      </h3>
+                      <p className="text-xs text-unisolve-secondary mt-1 line-clamp-2 leading-relaxed">
+                        {report.description}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Location */}
+                  <div className="mt-4 flex items-center gap-1.5 text-xs text-unisolve-secondary">
+                    <MapPin size={13} className="shrink-0" />
+                    <span className="truncate">{report.location}</span>
+                  </div>
+                </div>
+
+                {/* Footer: Date & Chevron */}
+                <div className="mt-4 pt-3 border-t border-gray-100 flex items-center justify-between text-xs text-unisolve-secondary">
+                  <div className="flex items-center gap-1.5">
+                    <Calendar size={12} />
+                    <span>{new Date(report.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span>
+                  </div>
+
+                  <span className="text-unisolve-secondary group-hover:translate-x-1 transition-transform">
+                    <ChevronRight size={16} />
+                  </span>
                 </div>
               </div>
-
-              <div className="pt-4 mt-4 border-t border-[#FAF5EC] flex items-center justify-between text-xs">
-                <span className="text-gray-400 flex items-center gap-1">
-                  <Calendar className="w-3.5 h-3.5" />
-                  {new Date(item.created_at).toLocaleDateString([], {
-                    month: 'short',
-                    day: 'numeric',
-                    year: 'numeric',
-                  })}
-                </span>
-                <span className="font-bold text-[#641B45] flex items-center gap-1 group-hover:translate-x-1 transition-transform">
-                  View Timeline <ChevronRight className="w-3.5 h-3.5" />
-                </span>
-              </div>
-            </Link>
-          ))}
+            );
+          })}
         </div>
+      )}
+
+      {/* Details Modal */}
+      {selectedReport && (
+        <ReportDetailModal
+          report={selectedReport}
+          onClose={() => {
+            setSelectedReport(null);
+            if (queryId) {
+              const newParams = new URLSearchParams(searchParams);
+              newParams.delete('id');
+              setSearchParams(newParams);
+            }
+          }}
+          onRefresh={loadReports}
+        />
       )}
     </div>
   );

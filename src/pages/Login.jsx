@@ -1,149 +1,196 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { Mail, Lock, ArrowRight, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { ShieldCheck, Lock, Mail, AlertCircle, ArrowRight, Loader2, Info } from 'lucide-react';
+import { authService } from '../services/authService';
 
 export default function Login() {
-  const { login, isConfigured } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const { signIn } = useAuth();
 
+  const [roleTab, setRoleTab] = useState('student'); // 'student' | 'staff' | 'admin'
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [resetSent, setResetSent] = useState(false);
 
-  const from = location.state?.from?.pathname || '/dashboard';
+  const from = location.state?.from?.pathname || '/';
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setError(null);
+    setErrorMsg('');
 
-    if (!email || !password) {
-      setError('Please provide both your campus email and password.');
+    if (!email.trim() || !password) {
+      setErrorMsg('Please enter both your campus email and password.');
       return;
     }
 
     try {
       setLoading(true);
-      const res = await login(email, password);
-      // Determine destination based on user profile if available, or default to dashboard
+      await signIn(email, password);
       navigate(from, { replace: true });
     } catch (err) {
-      console.error('Login error:', err);
-      setError(err.message || 'Failed to sign in. Please verify your credentials.');
+      console.error('Sign in error:', err);
+      setErrorMsg(err.message || 'Invalid email or password. Please verify your credentials.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResetPassword = async () => {
+    if (!email.trim()) {
+      setErrorMsg('Please enter your email above to receive a password reset link.');
+      return;
+    }
+    try {
+      setLoading(true);
+      await authService.resetPassword(email);
+      setResetSent(true);
+      setErrorMsg('');
+    } catch (err) {
+      setErrorMsg(err.message || 'Failed to send password reset email.');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-[80vh] flex items-center justify-center px-4 py-12">
-      <div className="w-full max-w-md">
-        {/* Card Header */}
-        <div className="text-center mb-8">
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#48152F] border-2 border-[#E6BD48] flex items-center justify-center shadow-warm mb-3">
-            <ShieldCheck className="w-8 h-8 text-[#E6BD48]" />
-          </div>
-          <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#48152F]">
-            Sign In to UniSolve
-          </h1>
-          <p className="text-xs sm:text-sm text-[#68612B] mt-1">
-            Cochin University of Science and Technology
+    <div className="min-h-screen w-full crypto-dashboard-bg flex items-center justify-center p-4 sm:p-6 select-text">
+      <div className="w-full max-w-md bg-white rounded-4xl shadow-workspace p-8 sm:p-10 space-y-7 border border-white">
+        
+        {/* Top Header: Wordmark Logo ONLY */}
+        <div className="text-center space-y-2">
+          <span className="font-heading font-extrabold text-3xl tracking-tight text-[#171717] block">
+            UniSolve
+          </span>
+          <p className="text-xs text-unisolve-secondary">
+            Campus Issue Reporting & Resolution Platform
           </p>
         </div>
 
-        {/* Form Card */}
-        <div className="bg-white rounded-3xl border border-[#E8DCC4] shadow-warm p-6 sm:p-8 space-y-6">
-          {!isConfigured && (
-            <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-xs flex items-start gap-3">
-              <Info className="w-4 h-4 text-amber-600 mt-0.5 flex-shrink-0" />
-              <div>
-                <p className="font-semibold">Supabase Credentials Needed</p>
-                <p className="mt-0.5">Please add your Supabase URL & anon key into <code className="font-mono bg-amber-100 px-1 py-0.5 rounded">.env</code> to connect real live authentication.</p>
+        {/* Role Tabs */}
+        <div className="flex p-1 bg-unisolve-lightGrey rounded-2xl">
+          <button
+            type="button"
+            onClick={() => { setRoleTab('student'); setErrorMsg(''); }}
+            className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
+              roleTab === 'student'
+                ? 'bg-white text-[#171717] shadow-xs'
+                : 'text-unisolve-secondary hover:text-[#171717]'
+            }`}
+          >
+            Student
+          </button>
+          <button
+            type="button"
+            onClick={() => { setRoleTab('staff'); setErrorMsg(''); }}
+            className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
+              roleTab === 'staff'
+                ? 'bg-white text-[#171717] shadow-xs'
+                : 'text-unisolve-secondary hover:text-[#171717]'
+            }`}
+          >
+            Staff
+          </button>
+          <button
+            type="button"
+            onClick={() => { setRoleTab('admin'); setErrorMsg(''); }}
+            className={`flex-1 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
+              roleTab === 'admin'
+                ? 'bg-white text-[#171717] shadow-xs'
+                : 'text-unisolve-secondary hover:text-[#171717]'
+            }`}
+          >
+            Administrator
+          </button>
+        </div>
+
+        {/* Feedback Alerts */}
+        {errorMsg && (
+          <div className="p-3.5 rounded-2xl bg-red-50 text-unisolve-error text-xs flex items-center gap-2 border border-red-100 animate-in fade-in">
+            <AlertCircle size={16} className="shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
+
+        {resetSent && (
+          <div className="p-3.5 rounded-2xl bg-green-50 text-unisolve-success text-xs flex items-center gap-2 border border-green-100 animate-in fade-in">
+            <CheckCircle2 size={16} className="shrink-0" />
+            <span>Password reset email dispatched to {email}.</span>
+          </div>
+        )}
+
+        {/* Login Form */}
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div>
+            <label className="block text-xs font-bold text-[#171717] mb-1.5">
+              {roleTab === 'student' ? 'Student Email' : roleTab === 'staff' ? 'Staff Email' : 'Administrator Email'}
+            </label>
+            <div className="relative">
+              <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-unisolve-secondary">
+                <Mail size={16} />
               </div>
-            </div>
-          )}
-
-          {error && (
-            <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-3 animate-in fade-in">
-              <AlertCircle className="w-4 h-4 text-rose-600 mt-0.5 flex-shrink-0" />
-              <div className="flex-1">{error}</div>
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-[#48152F] mb-1.5">
-                Campus Email Address
-              </label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="student@cusat.ac.in"
-                  required
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-[#C96735] focus:border-transparent text-sm bg-gray-50/50"
-                />
-              </div>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-xs font-bold uppercase tracking-wider text-[#48152F]">
-                  Password
-                </label>
-              </div>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••••••"
-                  required
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-300 focus:outline-none focus:ring-2 focus:ring-[#C96735] focus:border-transparent text-sm bg-gray-50/50"
-                />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full py-3 px-4 rounded-xl font-bold text-sm bg-[#48152F] text-white hover:bg-[#641B45] focus:outline-none focus:ring-2 focus:ring-[#E6BD48] shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-50"
-            >
-              {loading ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin text-[#E6BD48]" />
-                  Verifying CUSAT Account...
-                </>
-              ) : (
-                <>
-                  Sign In
-                  <ArrowRight className="w-4 h-4 text-[#E6BD48]" />
-                </>
-              )}
-            </button>
-          </form>
-
-          <div className="pt-4 border-t border-[#FAF5EC] text-center space-y-3">
-            <p className="text-xs text-gray-600">
-              New student at CUSAT?{' '}
-              <Link to="/register" className="font-semibold text-[#C96735] hover:underline">
-                Create a student account
-              </Link>
-            </p>
-
-            <div className="p-3 rounded-xl bg-[#FAF5EC] text-left text-[11px] text-[#454516] border border-[#E8DCC4]/60">
-              <p className="font-semibold text-[#48152F]">Note for Campus Administrators:</p>
-              <p className="text-gray-600 mt-0.5">
-                Admin roles are assigned through the university database authority. Sign in using your registered administrative credentials to access the Admin Console.
-              </p>
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder={roleTab === 'student' ? 'student@cusat.ac.in' : 'staff@cusat.ac.in'}
+                className="w-full pl-10 pr-3.5 py-2.5 text-xs font-medium bg-unisolve-lightGrey rounded-xl border border-transparent focus:outline-none focus:bg-white focus:border-unisolve-accent transition-all text-[#171717]"
+              />
             </div>
           </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-xs font-bold text-[#171717]">
+                Password
+              </label>
+              <button
+                type="button"
+                onClick={handleResetPassword}
+                className="text-[11px] text-unisolve-accent hover:underline font-medium"
+              >
+                Forgot password?
+              </button>
+            </div>
+            <div className="relative">
+              <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-unisolve-secondary">
+                <Lock size={16} />
+              </div>
+              <input
+                type="password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full pl-10 pr-3.5 py-2.5 text-xs font-medium bg-unisolve-lightGrey rounded-xl border border-transparent focus:outline-none focus:bg-white focus:border-unisolve-accent transition-all text-[#171717]"
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full py-3 mt-2 rounded-2xl bg-[#171717] text-white font-heading font-bold text-xs sm:text-sm hover:bg-black transition-all flex items-center justify-center gap-2 shadow-sm cursor-pointer disabled:opacity-50"
+          >
+            <span>{loading ? 'Authenticating...' : `Sign In as ${roleTab.charAt(0).toUpperCase() + roleTab.slice(1)}`}</span>
+            <ArrowRight size={16} />
+          </button>
+        </form>
+
+        {/* Link to Signup */}
+        <div className="text-center pt-2 border-t border-gray-100">
+          <p className="text-xs text-unisolve-secondary">
+            Don't have an account yet?{' '}
+            <Link to="/signup" className="font-bold text-[#171717] hover:underline">
+              Register here
+            </Link>
+          </p>
         </div>
+
       </div>
     </div>
   );

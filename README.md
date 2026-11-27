@@ -1,140 +1,110 @@
-# UniSolve — CUSAT Campus Issue Reporting & Resolution Platform
+# UniSolve — Campus Issue Management Platform
 
-Production campus issue tracking, triage, and governance resolution platform for **Cochin University of Science and Technology (CUSAT)**.
+UniSolve is a modern, production-grade campus issue reporting and resolution platform engineered for university campuses such as Cochin University of Science and Technology (**CUSAT**).
 
----
-
-## 🏛️ System Architecture
-
-- **Frontend**: React 18, Vite 5, Tailwind CSS, React Router 6, Lucide React
-- **Backend & Database**: Supabase (PostgreSQL 15+)
-- **Authentication**: Supabase Auth (Email & Password, RBAC)
-- **Object Storage**: Supabase Storage (`issue-images` bucket)
-- **Hosting & Deployment**: Vercel
+The application follows a minimal, premium SaaS dashboard aesthetic inspired by modern cryptocurrency interfaces, built with real Supabase authentication, PostgreSQL Row Level Security (RLS), file storage, and role-based access control.
 
 ---
 
-## 🎨 Visual Design Palette
+## 🎨 Design System & Visual Language
 
-- **Burgundy**: `#48152F`
-- **Wine Plum**: `#641B45`
-- **Dark Plum**: `#32152D`
-- **Mustard**: `#D2A62E`
-- **Golden Yellow**: `#E6BD48`
-- **Burnt Orange**: `#C96735`
-- **Olive**: `#454516`
-- **Muted Olive**: `#68612B`
-- **Dark Brown**: `#38241F`
-- **Cream**: `#F5E8CF`
-- **Near Black**: `#171316`
-
----
-
-## 🗄️ Database Tables & Schema
-
-All SQL migrations are organized in `supabase/migrations/20261112000000_initial_schema.sql`:
-
-1. **`profiles`**: User profiles tied to `auth.users(id)`.
-   - `id` (UUID, PK)
-   - `full_name` (TEXT)
-   - `email` (TEXT)
-   - `role` (TEXT, check in `('student', 'admin')`, default `'student'`)
-   - `created_at` (TIMESTAMPTZ)
-2. **`departments`**: CUSAT campus departments/cells (Engineering, Electrical, Hostel, Sanitation, IT, Security, Academic Affairs).
-   - `id` (UUID, PK)
-   - `name` (TEXT, UNIQUE)
-   - `description` (TEXT)
-   - `created_at` (TIMESTAMPTZ)
-3. **`issues`**: Registered campus issues.
-   - `id` (UUID, PK)
-   - `report_number` (TEXT, UNIQUE, format: `CUSAT-YYYY-XXXX`)
-   - `title` (TEXT)
-   - `description` (TEXT)
-   - `category` (TEXT)
-   - `location` (TEXT)
-   - `image_url` (TEXT)
-   - `status` (TEXT: `pending`, `under_review`, `assigned`, `in_progress`, `resolved`, `closed`, `rejected`)
-   - `student_id` (UUID, FK -> `profiles.id`)
-   - `assigned_department_id` (UUID, FK -> `departments.id`)
-   - `created_at`, `updated_at` (TIMESTAMPTZ)
-4. **`issue_updates`**: Permanent audit trail of status changes, remarks, and administrator notes.
-   - `id` (UUID, PK)
-   - `issue_id` (UUID, FK -> `issues.id`)
-   - `previous_status`, `new_status` (TEXT)
-   - `remarks` (TEXT)
-   - `updated_by` (UUID, FK -> `profiles.id`)
-   - `created_at` (TIMESTAMPTZ)
-5. **`notifications`**: Live alerts dispatched to students on status updates.
-   - `id` (UUID, PK)
-   - `user_id` (UUID, FK -> `profiles.id`)
-   - `issue_id` (UUID, FK -> `issues.id`)
-   - `title`, `message` (TEXT)
-   - `is_read` (BOOLEAN)
-   - `created_at` (TIMESTAMPTZ)
+- **Outer Backdrop**: Light icy-blue (`#E8F3FC`) with subtle abstract radial meshes.
+- **Main Dashboard**: Crisp white workspace (`#FFFFFF`) with generous `rounded-3xl` corners and soft drop shadows (`shadow-workspace`).
+- **Sidebar**: Dark charcoal rounded column (`#171717`) with minimal vertical icon navigation and clean tooltips.
+- **Wordmark Branding**: The logo consists strictly of the text wordmark **`UniSolve`** in bold modern typography.
+- **Pastel Status Palette**:
+  - Light Blue (`#DCEBFA`) — Overview and Water categories
+  - Lavender (`#E9E1F4`) — Pending tickets & Infrastructure
+  - Mint Green (`#D8EBDD`) — Resolved tickets & Cleanliness
+  - Pale Yellow (`#F5EFD8`) — In-Progress tickets & Electricity
+  - Light Grey (`#F5F6F8`) — Subtle card backgrounds
+  - Primary Accent (`#8CB8E8`)
+  - Status Indicators: Success (`#78B99B`), Warning (`#D8AE68`), Error (`#D9828B`)
 
 ---
 
-## 🔐 Security & RLS Policies
+## 👥 User Roles & Access Control
 
-- **Student Role Enforcement**: Handled via PostgreSQL security definer trigger `handle_new_user()`. Users cannot register as admins through client signups.
-- **Row-Level Security (RLS)**:
-  - Students can only view and insert their own submitted issues.
-  - Students can only view their own notifications.
-  - Administrators (`role = 'admin'`) have full authority across all campus reports, department assignments, and audit logging.
-- **Storage Security**:
-  - Authenticated students can upload issue photos up to 5MB.
-  - Public read enabled for verified evidence images.
+1. **Student**:
+   - Register an account, log in, log out, reset password.
+   - Submit campus maintenance issues with photographic evidence.
+   - Track live ticket resolution timelines and audit logs.
+   - Receive notifications when staff or administrators update ticket status.
+   - View campus announcements.
+2. **Staff**:
+   - Dedicated Staff Dashboard (`/staff`).
+   - Review issues assigned to their department.
+   - Update ticket status (*Pending*, *In Progress*, *Resolved*) and attach progress remarks.
+   - View department metrics and turnaround times.
+3. **Administrator**:
+   - Comprehensive Administrator Console (`/admin`).
+   - View all campus tickets with search and multi-filtering.
+   - Assign tickets to maintenance wings (*Electrical, Plumbing, Sanitation, Civil, IT*).
+   - Publish campus public announcements and urgent alerts.
+   - Manage departments and resolution metrics.
 
 ---
 
-## ⚙️ Setup & Local Development
+## 🗄️ Database Setup (Supabase)
 
-### 1. Configure Environment Variables
-Copy `.env.example` to `.env`:
-```bash
-cp .env.example .env
-```
-Populate `.env` with your Supabase credentials:
-```env
-VITE_SUPABASE_URL=https://your-project-id.supabase.co
-VITE_SUPABASE_ANON_KEY=your-supabase-anon-key
-```
+The platform is integrated with Supabase. Follow these quick steps to execute the database migration:
 
-### 2. Apply Database Migration
-Open your Supabase Project Dashboard -> **SQL Editor**, and run the SQL contents from:
-`supabase/migrations/20261112000000_initial_schema.sql`
+1. Open your [Supabase Dashboard](https://supabase.com/dashboard).
+2. Select your project and navigate to the **SQL Editor** tab.
+3. Open the file [`supabase/migrations/20261114000000_complete_platform_schema.sql`](supabase/migrations/20261114000000_complete_platform_schema.sql).
+4. Copy its contents, paste into the SQL Editor, and click **Run**.
 
-### 3. Grant Administrator Role to an Account
-To make any registered student an administrator:
+### What this migration creates:
+- Tables: `profiles`, `departments`, `issues`, `issue_attachments`, `issue_updates`, `announcements`, `notifications`.
+- Triggers: Automatic profile creation upon user signup, automated status change logging & student notifications.
+- Row Level Security (RLS) policies protecting user data, student reports, staff departmental boundaries, and administrator actions.
+- Storage bucket: `issue-attachments` with public read and authenticated upload policies.
+
+### Setting up an Administrator Account:
+To grant administrator privileges to an authenticated user, run this simple query in your Supabase SQL Editor:
+
 ```sql
 UPDATE public.profiles
 SET role = 'admin'
-WHERE email = 'admin@cusat.ac.in';
-```
-
-### 4. Install Dependencies & Run
-```bash
-npm install
-npm run dev
-```
-
-### 5. Run Verification Test Suite
-```bash
-npm test
-```
-
-### 6. Production Build
-```bash
-npm run build
+WHERE email = 'your-email@cusat.ac.in';
 ```
 
 ---
 
-## 🚀 Vercel Deployment
+## 🚀 Local Development
+
+1. **Install dependencies**:
+   ```bash
+   npm install
+   ```
+
+2. **Configure Environment Variables**:
+   Copy `.env.example` to `.env` and fill in your Supabase credentials:
+   ```env
+   VITE_SUPABASE_URL=https://your-project.supabase.co
+   VITE_SUPABASE_ANON_KEY=your-publishable-anon-key
+   ```
+
+3. **Start the local dev server**:
+   ```bash
+   npm run dev
+   ```
+   Open `http://localhost:5173` in your browser.
+
+4. **Verify production build & lint**:
+   ```bash
+   npm run lint
+   npm run build
+   ```
+
+---
+
+## 🌐 Deployment to Vercel
 
 1. Push your repository to GitHub.
-2. In Vercel, import the repository.
-3. Configure Environment Variables:
-   - `VITE_SUPABASE_URL`: Your Supabase Project URL
-   - `VITE_SUPABASE_ANON_KEY`: Your Supabase Anon Key
-4. Deploy! The included `vercel.json` ensures full client-side SPA routing.
+2. In the [Vercel Dashboard](https://vercel.com), click **Add New Project** and import the repository.
+3. In **Environment Variables**, add:
+   - `VITE_SUPABASE_URL`
+   - `VITE_SUPABASE_ANON_KEY`
+4. The project includes [`vercel.json`](vercel.json) to handle Single Page Application (SPA) client-side routing.
+5. Deploy.
